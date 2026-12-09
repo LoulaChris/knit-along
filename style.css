@@ -51,7 +51,7 @@ button.big { width:100%; font-size:2rem; padding:1rem; background:var(--accent);
 main { grid-template-columns:220px 1fr; grid-template-rows:minmax(0,1fr) auto; }
 aside, #viewer { grid-row:1; min-height:0; }
 #counter { grid-column:1 / -1; grid-row:2; padding:.6rem 1rem; max-height:none; overflow:visible; background:#fff8f4; border-top:1px solid #e5dbd3; text-align:left; }
-.panel { display:grid; grid-template-columns:auto auto minmax(200px,340px); justify-content:start; gap:.75rem; align-items:stretch; }
+.panel { display:grid; grid-template-columns:auto auto auto minmax(200px,340px); justify-content:start; gap:.75rem; align-items:stretch; }
 .card { background:#fff; border:1px solid #eadfd6; border-radius:14px; padding:.5rem .9rem .6rem; display:flex; flex-direction:column; gap:.3rem; min-width:0; }
 .label { display:flex; gap:.5rem; align-items:baseline; font-size:.7rem; text-transform:uppercase; letter-spacing:.1em; color:#8a7d83; min-height:1em; }
 #repeatInfo { text-transform:none; letter-spacing:0; font-size:.8rem; color:var(--accent); min-height:0; margin:0; }
@@ -125,3 +125,15 @@ li button.pick { display:flex; flex-direction:column; align-items:flex-start; li
 li button.pick .nm { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 li button.pick .when { font-size:.7rem; color:#8a7d83; }
 @media (max-width:800px) { li button.pick .when { display:none; } }
+
+/* Custom counters */
+.card.extras { min-width:210px; max-width:300px; }
+.card.extras .label { justify-content:space-between; align-items:center; }
+#extraList { display:flex; flex-direction:column; gap:.3rem; max-height:6.5rem; overflow-y:auto; }
+.xrow { display:flex; align-items:center; gap:.3rem; }
+.xrow .xname { flex:1; min-width:0; text-align:left; border:0; background:none; padding:.2rem; font-size:.85rem; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-height:32px; }
+.xrow .xcount { min-width:2ch; text-align:center; font-weight:700; font-variant-numeric:tabular-nums; }
+.xrow button.xb { width:34px; height:34px; padding:0; border-radius:50%; font-size:1.1rem; line-height:1; display:grid; place-items:center; flex:none; background:#fff; }
+.xrow button.xb.plus { background:var(--accent); color:#fff; }
+.xrow button.xdel { border:0; background:none; color:#8a7d83; width:26px; padding:0; min-height:32px; }
+@media (max-width:800px) { .card.extras { grid-column:1 / -1; max-width:none; } #extraList { max-height:9rem; } }

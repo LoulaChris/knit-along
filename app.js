@@ -35,7 +35,7 @@ const deletePdf = id => tx('readwrite', s => s.delete(id));
 
 // pattern: {id, name, row, stitch, repeatLen, autoReset, notes}
 let patterns = JSON.parse(localStorage.getItem('patterns') || '[]').map(p => ({
-  row: p.count || 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0, ...p,
+  row: p.count || 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0, extras: [], ...p,
   name: p.name.replace(/_+/g, ' ').trim()
 }));
 let currentId = localStorage.getItem('current');
@@ -52,6 +52,23 @@ function ago(t) {
   if (h < 24) return h + (h === 1 ? ' hour ago' : ' hours ago');
   const d = Math.round(h / 24);
   return d < 14 ? d + (d === 1 ? ' day ago' : ' days ago') : new Date(t).toLocaleDateString();
+}
+
+function renderExtras(p) {
+  const list = $('extraList');
+  $('extraEmpty').hidden = p.extras.length > 0;
+  list.replaceChildren(...p.extras.map(x => {
+    const row = document.createElement('div');
+    row.className = 'xrow';
+    const name = Object.assign(document.createElement('button'), { className: 'xname', textContent: x.name, title: 'Click to rename' });
+    name.onclick = () => { const n = prompt('Rename counter', x.name); if (n && n.trim()) { x.name = n.trim(); persist(); render(); } };
+    const mk = (cls, text, label, fn) => Object.assign(document.createElement('button'), { className: cls, textContent: text, title: label, ariaLabel: label, onclick: e => { fn(); e.currentTarget.blur?.(); } });
+    const bump = n => { x.count = Math.max(0, x.count + n); p.lastUsed = Date.now(); persist(); render(); };
+    const cnt = Object.assign(document.createElement('span'), { className: 'xcount', textContent: x.count });
+    const del = mk('xdel', '✕', 'Delete counter', () => { if (confirm(`Delete the counter “${x.name}”?`)) { p.extras = p.extras.filter(y => y !== x); persist(); render(); } });
+    row.append(name, mk('xb', '−', `${x.name} minus one`, () => bump(-1)), cnt, mk('xb plus', '+', `${x.name} plus one`, () => bump(1)), del);
+    return row;
+  }));
 }
 
 function render() {
@@ -76,6 +93,7 @@ function render() {
     $('name').textContent = p.name;
     $('row').textContent = p.row;
     $('stitch').textContent = p.stitch;
+    renderExtras(p);
     $('repeatLen').value = p.repeatLen || '';
     $('autoReset').checked = p.autoReset;
     if (document.activeElement !== $('notes')) $('notes').value = p.notes;
@@ -239,7 +257,7 @@ $('file').onchange = async e => {
   if (f.type !== 'application/pdf') return alert('Please choose a PDF file.');
   const id = crypto.randomUUID();
   await savePdf(id, f);
-  patterns.push({ id, name: f.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim(), row: 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0 });
+  patterns.push({ id, name: f.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim(), row: 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0, extras: [] });
   persist();
   select(id);
 };
@@ -376,7 +394,7 @@ $('restoreFile').onchange = async e => {
     for (const p of data.patterns) {
       const url = data.pdfs && data.pdfs[p.id];
       if (url) await savePdf(p.id, await (await fetch(url)).blob());
-      const norm = { row: 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0, ...p };
+      const norm = { row: 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0, extras: [], ...p };
       const i = patterns.findIndex(x => x.id === p.id);
       if (i >= 0) patterns[i] = norm; else patterns.push(norm);
     }
@@ -390,6 +408,13 @@ $('name').onclick = () => {
   const p = current(); if (!p) return;
   const n = prompt('Rename pattern', p.name);
   if (n && n.trim()) { p.name = n.trim(); persist(); render(); }
+};
+
+$('addCounter').onclick = e => {
+  e.currentTarget.blur();
+  const p = current(); if (!p) return;
+  const n = prompt('Name the new counter', 'Increases');
+  if (n && n.trim()) { p.extras.push({ id: crypto.randomUUID(), name: n.trim(), count: 0 }); persist(); render(); }
 };
 
 // --- Notes toggle (small screens), install/offline, keep-awake, persistent storage.
