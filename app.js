@@ -57,16 +57,14 @@ function ago(t) {
 function renderExtras(p) {
   const list = $('extraList');
   $('extraEmpty').hidden = p.extras.length > 0;
-  list.replaceChildren(...p.extras.map(x => {
+  list.replaceChildren(...p.extras.map((x, i) => {
     const row = document.createElement('div');
     row.className = 'xrow';
-    const name = Object.assign(document.createElement('button'), { className: 'xname', textContent: x.name, title: 'Click to rename' });
-    name.onclick = () => { const n = prompt('Rename counter', x.name); if (n && n.trim()) { x.name = n.trim(); persist(); render(); } };
     const mk = (cls, text, label, fn) => Object.assign(document.createElement('button'), { className: cls, textContent: text, title: label, ariaLabel: label, onclick: e => { fn(); e.currentTarget.blur?.(); } });
     const bump = n => { x.count = Math.max(0, x.count + n); p.lastUsed = Date.now(); persist(); render(); };
     const cnt = Object.assign(document.createElement('span'), { className: 'xcount', textContent: x.count });
-    const del = mk('xdel', '✕', 'Delete counter', () => { if (confirm(`Delete the counter “${x.name}”?`)) { p.extras = p.extras.filter(y => y !== x); persist(); render(); } });
-    row.append(name, mk('xb', '−', `${x.name} minus one`, () => bump(-1)), cnt, mk('xb plus', '+', `${x.name} plus one`, () => bump(1)), del);
+    const del = mk('xdel', '✕', 'Delete counter', () => { if (confirm('Delete this counter?')) { p.extras = p.extras.filter(y => y !== x); persist(); render(); } });
+    row.append(mk('xb', '−', `Counter ${i + 1} minus one`, () => bump(-1)), cnt, mk('xb plus', '+', `Counter ${i + 1} plus one`, () => bump(1)), del);
     return row;
   }));
 }
@@ -413,8 +411,8 @@ $('name').onclick = () => {
 $('addCounter').onclick = e => {
   e.currentTarget.blur();
   const p = current(); if (!p) return;
-  const n = prompt('Name the new counter', 'Increases');
-  if (n && n.trim()) { p.extras.push({ id: crypto.randomUUID(), name: n.trim(), count: 0 }); persist(); render(); }
+  p.extras.push({ id: crypto.randomUUID(), count: 0 });
+  persist(); render();
 };
 
 // --- Notes toggle (small screens), install/offline, keep-awake, persistent storage.

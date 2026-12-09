@@ -137,3 +137,7 @@ li button.pick .when { font-size:.7rem; color:#8a7d83; }
 .xrow button.xb.plus { background:var(--accent); color:#fff; }
 .xrow button.xdel { border:0; background:none; color:#8a7d83; width:26px; padding:0; min-height:32px; }
 @media (max-width:800px) { .card.extras { grid-column:1 / -1; max-width:none; } #extraList { max-height:9rem; } }
+
+.xrow { justify-content:space-between; }
+.xrow .xcount { font-size:1.5rem; flex:1; }
+.xrow button.xb { width:40px; height:40px; font-size:1.3rem; }
