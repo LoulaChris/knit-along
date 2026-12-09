@@ -118,3 +118,10 @@ button.link { min-height:32px; }
 #pageInfo { font-size:.8rem; white-space:nowrap; }
 #name { cursor:pointer; } #name:hover { text-decoration:underline; }
 @media (max-width:800px) { #pageInfo { display:none; } .ctl { right:76px; } }
+
+#hFollow[aria-pressed=true] { background:var(--accent); color:#fff; }
+#scroller { touch-action:pan-x pan-y; }
+li button.pick { display:flex; flex-direction:column; align-items:flex-start; line-height:1.2; }
+li button.pick .nm { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+li button.pick .when { font-size:.7rem; color:#8a7d83; }
+@media (max-width:800px) { li button.pick .when { display:none; } }

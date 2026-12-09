@@ -35,7 +35,7 @@ const deletePdf = id => tx('readwrite', s => s.delete(id));
 
 // pattern: {id, name, row, stitch, repeatLen, autoReset, notes}
 let patterns = JSON.parse(localStorage.getItem('patterns') || '[]').map(p => ({
-  row: p.count || 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, ...p,
+  row: p.count || 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0, ...p,
   name: p.name.replace(/_+/g, ' ').trim()
 }));
 let currentId = localStorage.getItem('current');
@@ -44,12 +44,26 @@ const persist = () => localStorage.setItem('patterns', JSON.stringify(patterns))
 let guidesOn = localStorage.getItem('guides') === '1';
 const current = () => patterns.find(p => p.id === currentId);
 
+function ago(t) {
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return m + ' min ago';
+  const h = Math.round(m / 60);
+  if (h < 24) return h + (h === 1 ? ' hour ago' : ' hours ago');
+  const d = Math.round(h / 24);
+  return d < 14 ? d + (d === 1 ? ' day ago' : ' days ago') : new Date(t).toLocaleDateString();
+}
+
 function render() {
   $('empty').hidden = patterns.length > 0;
-  $('list').replaceChildren(...patterns.map(p => {
+  const sorted = patterns.map((p, i) => [p, i]).sort((a, b) => (b[0].lastUsed || 0) - (a[0].lastUsed || 0) || b[1] - a[1]).map(x => x[0]); // recently worked first; new patterns above untouched ones
+  $('list').replaceChildren(...sorted.map(p => {
     const li = document.createElement('li');
     li.className = p.id === currentId ? 'active' : '';
-    const pick = Object.assign(document.createElement('button'), { className: 'pick', textContent: p.name, title: p.name });
+    const pick = Object.assign(document.createElement('button'), { className: 'pick', title: p.name });
+    const nm = Object.assign(document.createElement('span'), { className: 'nm', textContent: p.name });
+    const when = Object.assign(document.createElement('span'), { className: 'when', textContent: p.lastUsed ? 'Worked on ' + ago(p.lastUsed) : 'Not started' });
+    pick.append(nm, when);
     pick.onclick = () => select(p.id);
     const del = Object.assign(document.createElement('button'), { className: 'del', textContent: '✕', title: 'Remove' });
     del.onclick = () => remove(p.id);
@@ -164,6 +178,41 @@ function zoom(f) {
   p.scrollX = rx; p.scrollY = ry;
   renderPages(true);
 }
+// --- Pinch to zoom (touch), ctrl+wheel / trackpad pinch (desktop).
+(() => {
+  const sc = $('scroller'), pages = $('pages');
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  let d0 = 0, ratio = 1;
+  sc.addEventListener('touchstart', e => { if (e.touches.length === 2) { d0 = dist(e.touches); ratio = 1; } }, { passive: true });
+  sc.addEventListener('touchmove', e => {
+    if (e.touches.length !== 2 || !d0) return;
+    e.preventDefault();
+    ratio = Math.min(3, Math.max(0.4, dist(e.touches) / d0));
+    pages.style.transformOrigin = '50% 0'; pages.style.transform = `scale(${ratio})`;
+    $('guides').style.visibility = 'hidden';
+  }, { passive: false });
+  const end = () => {
+    if (!d0) return;
+    const r = ratio; d0 = 0; ratio = 1;
+    pages.style.transform = ''; $('guides').style.visibility = '';
+    if (Math.abs(r - 1) > 0.08) zoom(r);
+  };
+  sc.addEventListener('touchend', e => { if (e.touches.length < 2) end(); });
+  sc.addEventListener('touchcancel', end);
+  let wheelAcc = 1, wheelTimer;
+  sc.addEventListener('wheel', e => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    wheelAcc *= Math.exp(-e.deltaY * 0.01);
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => { const r = wheelAcc; wheelAcc = 1; zoom(r); }, 150);
+  }, { passive: false });
+  if (!navigator.maxTouchPoints) { // Safari on Mac sends gesture events for trackpad pinch
+    sc.addEventListener('gesturestart', e => e.preventDefault());
+    sc.addEventListener('gesturechange', e => e.preventDefault());
+    sc.addEventListener('gestureend', e => { e.preventDefault(); if (Math.abs(e.scale - 1) > 0.05) zoom(e.scale); });
+  }
+})();
 $('zoomIn').onclick = e => { zoom(1.25); e.currentTarget.blur(); };
 $('zoomOut').onclick = e => { zoom(0.8); e.currentTarget.blur(); };
 let resizeTimer;
@@ -190,7 +239,7 @@ $('file').onchange = async e => {
   if (f.type !== 'application/pdf') return alert('Please choose a PDF file.');
   const id = crypto.randomUUID();
   await savePdf(id, f);
-  patterns.push({ id, name: f.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim(), row: 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28 });
+  patterns.push({ id, name: f.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim(), row: 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0 });
   persist();
   select(id);
 };
@@ -200,6 +249,8 @@ function change(field, n) {
   const before = p[field];
   p[field] = Math.max(0, p[field] + n);
   if (field === 'row' && p.autoReset && p.row !== before) p.stitch = 0;
+  if (p[field] !== before) p.lastUsed = Date.now();
+  if (field === 'row' && p.bandFollow && p.row !== before) stepBand(p.row > before ? 1 : -1);
   persist(); render();
 }
 function reset(field, label) {
@@ -247,6 +298,7 @@ function placeGuides() {
   if (!on) return;
   const { ox, oy, s } = geom(), band = $('hband');
   band.style.height = (p.bandH || 28) + 'px';
+  $('hFollow').setAttribute('aria-pressed', String(!!p.bandFollow));
   const y = oy + p.guideY * s.height, x = ox + p.guideX * s.width;
   band.style.top = y + 'px';
   $('vline').style.left = x + 'px';
@@ -292,6 +344,7 @@ function resizeBand(d) {
   persist(); placeGuides();
 }
 const tap = (id, fn) => $(id).addEventListener('click', e => { fn(); e.currentTarget.blur(); });
+tap('hFollow', () => { const p = current(); if (p) { p.bandFollow = !p.bandFollow; persist(); placeGuides(); } });
 tap('hUp', () => stepBand(-1)); tap('hDown', () => stepBand(1));
 tap('hSmaller', () => resizeBand(-4)); tap('hBigger', () => resizeBand(4));
 dragGuide($('hgrip'), 'y');
@@ -323,7 +376,7 @@ $('restoreFile').onchange = async e => {
     for (const p of data.patterns) {
       const url = data.pdfs && data.pdfs[p.id];
       if (url) await savePdf(p.id, await (await fetch(url)).blob());
-      const norm = { row: 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, ...p };
+      const norm = { row: 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0, ...p };
       const i = patterns.findIndex(x => x.id === p.id);
       if (i >= 0) patterns[i] = norm; else patterns.push(norm);
     }
