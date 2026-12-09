@@ -2,7 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#b5446e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Knit Along">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
   <title>Knit Along</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -11,8 +18,8 @@
     <h1>🧶 Knit Along</h1>
     <button id="zoomOut" title="Zoom out">−</button>
     <button id="zoomIn" title="Zoom in">+</button>
-    <button id="guideToggle" aria-pressed="false" title="Show line guides">▤ Guides</button>
-    <label class="btn" for="file">+ Add PDF pattern</label>
+    <button id="guideToggle" aria-pressed="false" title="Show line guides">▤<span class="wide"> Guides</span></button>
+    <label class="btn" for="file">+<span class="wide"> Add PDF pattern</span><span class="narrow"> PDF</span></label>
     <input id="file" type="file" accept="application/pdf" hidden>
   </header>
 
@@ -72,6 +79,7 @@
           </div>
         </div>
 
+        <button id="notesToggle" class="link" aria-expanded="false">📝 Notes</button>
         <div class="card notes">
           <div class="label"><span id="name"></span></div>
           <textarea id="notes" placeholder="Notes: size, needles, yarn, mods…"></textarea>

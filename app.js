@@ -114,7 +114,7 @@ async function renderPages(restoreScroll) {
   const sc = $('scroller'), pages = $('pages');
   const first = await doc.getPage(1);
   const fit = Math.max((sc.clientWidth - 32) / first.getViewport({ scale: 1 }).width, 0.1);
-  const scale = fit * (p.zoom || 1), dpr = window.devicePixelRatio || 1;
+  const scale = fit * (p.zoom || 1), dpr = Math.min(window.devicePixelRatio || 1, 2); // cap: iOS limits canvas memory
   const canvases = [];
   for (let i = 1; i <= doc.numPages; i++) {
     const page = await doc.getPage(i);
@@ -300,6 +300,23 @@ $('restoreFile').onchange = async e => {
     if (!current() && patterns.length) select(patterns[0].id);
   } catch (err) { alert('Could not restore: ' + err.message); }
 };
+
+// --- Notes toggle (small screens), install/offline, keep-awake, persistent storage.
+$('notesToggle').onclick = e => {
+  const on = $('counter').classList.toggle('show-notes');
+  e.currentTarget.setAttribute('aria-expanded', String(on));
+  e.currentTarget.blur();
+};
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(err => console.warn('Service worker not registered:', err));
+}
+navigator.storage?.persist?.().catch(() => {});
+let wakeLock = null;
+async function keepAwake() {
+  try { if (!wakeLock && document.visibilityState === 'visible') { wakeLock = await navigator.wakeLock?.request('screen'); wakeLock?.addEventListener('release', () => { wakeLock = null; }); } } catch { /* not allowed; ignore */ }
+}
+document.addEventListener('visibilitychange', keepAwake);
+document.addEventListener('pointerdown', keepAwake, { once: true }); // some browsers need a user gesture
 
 persist();
 render();
