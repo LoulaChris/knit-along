@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Knit Along</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>🧶 Knit Along</h1>
+    <button id="zoomOut" title="Zoom out">−</button>
+    <button id="zoomIn" title="Zoom in">+</button>
+    <button id="guideToggle" aria-pressed="false" title="Show line guides">▤ Guides</button>
+    <label class="btn" for="file">+ Add PDF pattern</label>
+    <input id="file" type="file" accept="application/pdf" hidden>
+  </header>
+
+  <main>
+    <aside>
+      <h2>Patterns</h2>
+      <ul id="list"></ul>
+      <p id="empty" class="muted">No patterns yet. Add a PDF to get started.</p>
+    </aside>
+
+    <section id="viewer">
+      <p id="placeholder" class="muted">Select a pattern to view it.</p>
+      <div id="scroller" hidden>
+        <div id="strip">
+          <div id="pages"></div>
+
+        </div>
+      </div>
+      <div id="guides" hidden>
+        <div id="hband" class="guide"></div>
+        <div id="vline" class="guide"></div>
+        <span id="hgrip" class="grip" title="Drag up/down">⇅</span>
+        <span id="vgrip" class="grip" title="Drag left/right">⇄</span>
+      </div>
+    </section>
+
+    <section id="counter" hidden>
+      <div class="panel">
+        <div class="card">
+          <div class="label">Row <span id="repeatInfo"></span></div>
+          <div class="line">
+            <button id="rowDec" class="round" aria-label="Row minus one">−</button>
+            <div id="row">0</div>
+            <button id="rowInc" class="round primary" aria-label="Row plus one">+</button>
+          </div>
+          <div class="foot">
+            <label class="inline">Repeat every <input id="repeatLen" type="number" min="0" step="1" placeholder="off"> rows</label>
+            <button id="rowReset" class="link">Reset</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="label">Stitches</div>
+          <div class="line">
+            <button id="stDec" class="round" aria-label="Stitch minus one">−</button>
+            <div id="stitch">0</div>
+            <button id="stInc" class="round primary" aria-label="Stitch plus one">+</button>
+          </div>
+          <div class="foot">
+            <label class="inline"><input id="autoReset" type="checkbox"> New row resets</label>
+            <button id="stReset" class="link">Reset</button>
+          </div>
+        </div>
+
+        <div class="card notes">
+          <div class="label"><span id="name"></span></div>
+          <textarea id="notes" placeholder="Notes: size, needles, yarn, mods…"></textarea>
+          <p class="hint">Keys: <kbd>Space</kbd>/<kbd>↑</kbd> row +1 · <kbd>↓</kbd> row −1 · <kbd>S</kbd> stitch +1 · <kbd>Shift+S</kbd> stitch −1</p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,273 @@
+// PDF.js is loaded lazily so a load failure can't break uploads, counters or notes.
+let pdfjsPromise;
+function loadPdfjs() {
+  pdfjsPromise ||= import('./lib/pdf.min.mjs').then(m => { m.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs'; return m; });
+  return pdfjsPromise;
+}
+function showError(msg) {
+  const el = $('placeholder');
+  el.textContent = msg; el.hidden = false; $('scroller').hidden = true; $('guides').hidden = true;
+  console.error(msg);
+}
+// Patterns: PDF blobs live in IndexedDB; metadata and row counts live in localStorage.
+const DB = 'knit-along', STORE = 'pdfs';
+const $ = id => document.getElementById(id);
+
+function openDB() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function tx(mode, fn) {
+  const db = await openDB();
+  return new Promise((res, rej) => {
+    const t = db.transaction(STORE, mode), req = fn(t.objectStore(STORE));
+    t.oncomplete = () => res(req.result);
+    t.onerror = () => rej(t.error);
+  });
+}
+const savePdf = (id, blob) => tx('readwrite', s => s.put(blob, id));
+const loadPdf = id => tx('readonly', s => s.get(id));
+const deletePdf = id => tx('readwrite', s => s.delete(id));
+
+// pattern: {id, name, row, stitch, repeatLen, autoReset, notes}
+let patterns = JSON.parse(localStorage.getItem('patterns') || '[]').map(p => ({
+  row: p.count || 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, ...p,
+  name: p.name.replace(/_+/g, ' ').trim()
+}));
+let currentId = localStorage.getItem('current');
+let pdfDoc = null, renderToken = 0;
+const persist = () => localStorage.setItem('patterns', JSON.stringify(patterns));
+let guidesOn = localStorage.getItem('guides') === '1';
+const current = () => patterns.find(p => p.id === currentId);
+
+function render() {
+  $('empty').hidden = patterns.length > 0;
+  $('list').replaceChildren(...patterns.map(p => {
+    const li = document.createElement('li');
+    li.className = p.id === currentId ? 'active' : '';
+    const pick = Object.assign(document.createElement('button'), { className: 'pick', textContent: p.name, title: p.name });
+    pick.onclick = () => select(p.id);
+    const del = Object.assign(document.createElement('button'), { className: 'del', textContent: '✕', title: 'Remove' });
+    del.onclick = () => remove(p.id);
+    li.append(pick, del);
+    return li;
+  }));
+  const p = current();
+  $('counter').hidden = !p;
+  if (p) {
+    $('name').textContent = p.name;
+    $('row').textContent = p.row;
+    $('stitch').textContent = p.stitch;
+    $('repeatLen').value = p.repeatLen || '';
+    $('autoReset').checked = p.autoReset;
+    if (document.activeElement !== $('notes')) $('notes').value = p.notes;
+    $('repeatInfo').textContent = p.repeatLen > 0 && p.row > 0
+      ? `Row ${((p.row - 1) % p.repeatLen) + 1} of ${p.repeatLen} · repeat ${Math.floor((p.row - 1) / p.repeatLen) + 1}`
+      : '';
+  }
+}
+
+let viewId = null; // which pattern the viewer is currently showing
+async function select(id) {
+  currentId = id;
+  localStorage.setItem('current', id);
+  render();
+  // Drop the previous pattern's pages immediately so stale content never lingers.
+  renderToken++;
+  viewId = null;
+  $('pages').replaceChildren();
+  $('scroller').hidden = true;
+  $('guides').hidden = true;
+  $('placeholder').textContent = 'Loading…';
+  $('placeholder').hidden = false;
+  if (pdfDoc) { pdfDoc.destroy(); pdfDoc = null; }
+  try {
+    const blob = await loadPdf(id);
+    if (currentId !== id) return;
+    if (!blob) return showError('This pattern\'s PDF is not stored in this browser. Remove it and add the PDF again.');
+    const pdfjsLib = await loadPdfjs();
+    const doc = await pdfjsLib.getDocument({ data: await blob.arrayBuffer() }).promise;
+    if (currentId !== id) { doc.destroy(); return; }
+    pdfDoc = doc;
+    viewId = id;
+    $('scroller').hidden = false;
+    $('placeholder').hidden = true;
+    await renderPages(true);
+  } catch (err) {
+    if (currentId !== id) return;
+    showError('Could not display this PDF (' + (err && err.message || err) + '). Your pattern is saved; counters and notes still work.');
+    return;
+  }
+  placeGuides();
+  if (guidesOn) ensureGuidesVisible();
+}
+
+// Pages are stacked and scroll vertically; zoom 1 = page width fits the viewer.
+async function renderPages(restoreScroll) {
+  const p = current();
+  if (!pdfDoc || !p) return;
+  const token = ++renderToken, doc = pdfDoc;
+  const sc = $('scroller'), pages = $('pages');
+  const first = await doc.getPage(1);
+  const fit = Math.max((sc.clientWidth - 32) / first.getViewport({ scale: 1 }).width, 0.1);
+  const scale = fit * (p.zoom || 1), dpr = window.devicePixelRatio || 1;
+  const canvases = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    if (token !== renderToken) return;
+    const vp = page.getViewport({ scale });
+    const cv = document.createElement('canvas');
+    cv.width = Math.floor(vp.width * dpr); cv.height = Math.floor(vp.height * dpr);
+    cv.style.width = vp.width + 'px'; cv.style.height = vp.height + 'px';
+    canvases.push({ cv, page });
+  }
+  pages.replaceChildren(...canvases.map(c => c.cv));
+  placeGuides();
+  if (restoreScroll) {
+    sc.scrollLeft = (p.scrollX || 0) * sc.scrollWidth;
+    sc.scrollTop = (p.scrollY || 0) * sc.scrollHeight;
+  }
+  for (const { cv, page } of canvases) {
+    if (token !== renderToken) return;
+    await page.render({ canvasContext: cv.getContext('2d'), canvas: cv, viewport: page.getViewport({ scale: scale * dpr }) }).promise;
+  }
+}
+
+let scrollTimer;
+$('scroller').addEventListener('scroll', () => {
+  clearTimeout(scrollTimer);
+  scrollTimer = setTimeout(() => {
+    const p = current(), sc = $('scroller'); if (!p || p.id !== viewId) return;
+    p.scrollX = sc.scrollLeft / sc.scrollWidth; p.scrollY = sc.scrollTop / sc.scrollHeight; persist();
+  }, 200);
+});
+function zoom(f) {
+  const p = current(); if (!p) return;
+  p.zoom = Math.min(4, Math.max(0.4, (p.zoom || 1) * f)); persist();
+  const sc = $('scroller'), rx = sc.scrollLeft / sc.scrollWidth, ry = sc.scrollTop / sc.scrollHeight;
+  p.scrollX = rx; p.scrollY = ry;
+  renderPages(true);
+}
+$('zoomIn').onclick = e => { zoom(1.25); e.currentTarget.blur(); };
+$('zoomOut').onclick = e => { zoom(0.8); e.currentTarget.blur(); };
+let resizeTimer;
+window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => renderPages(true), 250); });
+
+async function remove(id) {
+  if (!confirm('Remove this pattern and its row count?')) return;
+  await deletePdf(id);
+  patterns = patterns.filter(p => p.id !== id);
+  persist();
+  if (currentId === id) {
+    currentId = null; localStorage.removeItem('current');
+    if (pdfDoc) { pdfDoc.destroy(); pdfDoc = null; }
+    $('scroller').hidden = true; $('placeholder').hidden = false; $('pages').replaceChildren();
+  }
+  render();
+  placeGuides();
+}
+
+$('file').onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  if (f.type !== 'application/pdf') return alert('Please choose a PDF file.');
+  const id = crypto.randomUUID();
+  await savePdf(id, f);
+  patterns.push({ id, name: f.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim(), row: 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5 });
+  persist();
+  select(id);
+};
+
+function change(field, n) {
+  const p = current(); if (!p) return;
+  const before = p[field];
+  p[field] = Math.max(0, p[field] + n);
+  if (field === 'row' && p.autoReset && p.row !== before) p.stitch = 0;
+  persist(); render();
+}
+function reset(field, label) {
+  const p = current();
+  if (p && p[field] && confirm(`Reset ${label} to 0?`)) { p[field] = 0; persist(); render(); }
+}
+// Blur after click so Space doesn't also re-trigger the focused button.
+const on = (id, fn) => $(id).addEventListener('click', e => { fn(); e.currentTarget.blur(); });
+on('rowInc', () => change('row', 1));
+on('rowDec', () => change('row', -1));
+on('rowReset', () => reset('row', 'row count'));
+on('stInc', () => change('stitch', 1));
+on('stDec', () => change('stitch', -1));
+on('stReset', () => reset('stitch', 'stitch count'));
+
+$('repeatLen').oninput = e => { const p = current(); if (p) { p.repeatLen = Math.max(0, parseInt(e.target.value, 10) || 0); persist(); render(); } };
+$('autoReset').onchange = e => { const p = current(); if (p) { p.autoReset = e.target.checked; persist(); } };
+$('notes').oninput = e => { const p = current(); if (p) { p.notes = e.target.value; persist(); } };
+
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || !current()) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  const k = e.key;
+  if (k === ' ' || k === 'ArrowUp') change('row', 1);
+  else if (k === 'ArrowDown') change('row', -1);
+  else if (k === 's') change('stitch', 1);
+  else if (k === 'S') change('stitch', -1);
+  else return;
+  e.preventDefault();
+});
+
+// --- Line guides are drawn over the viewer (so their handles are always visible) but are anchored to the
+// page content: positions are fractions of the page strip, mapped to screen coordinates on every scroll.
+function geom() {
+  const v = $('viewer').getBoundingClientRect(), s = $('strip').getBoundingClientRect();
+  return { v, s, ox: s.left - v.left, oy: s.top - v.top };
+}
+function placeGuides() {
+  const p = current(), on = guidesOn && p && pdfDoc;
+  $('guides').hidden = !on;
+  $('guideToggle').setAttribute('aria-pressed', String(guidesOn));
+  if (!on) return;
+  const { ox, oy, s } = geom(), band = $('hband');
+  const y = oy + p.guideY * s.height, x = ox + p.guideX * s.width;
+  band.style.top = y + 'px';
+  $('vline').style.left = x + 'px';
+  $('hgrip').style.top = (y + band.offsetHeight / 2 - 12) + 'px';
+  $('vgrip').style.left = x + 'px';
+}
+// If a guide is scrolled out of view (or never was in view), bring it to the middle of what you can see.
+function ensureGuidesVisible() {
+  const p = current(); if (!p || !pdfDoc) return;
+  const { v, s, ox, oy } = geom();
+  const x = ox + p.guideX * s.width, y = oy + p.guideY * s.height;
+  if (x < 20 || x > v.width - 20) p.guideX = Math.min(Math.max((v.width / 2 - ox) / s.width, 0), 1);
+  if (y < 0 || y > v.height - 40) p.guideY = Math.min(Math.max((v.height / 3 - oy) / s.height, 0), 1);
+  persist(); placeGuides();
+}
+function dragGuide(gripEl, axis) {
+  gripEl.addEventListener('pointerdown', e => {
+    const p = current(); if (!p) return;
+    e.preventDefault();
+    gripEl.setPointerCapture(e.pointerId);
+    const move = ev => {
+      const r = $('strip').getBoundingClientRect();
+      if (axis === 'y') p.guideY = Math.min(Math.max((ev.clientY - r.top - $('hband').offsetHeight / 2) / r.height, 0), 1);
+      else p.guideX = Math.min(Math.max((ev.clientX - r.left) / r.width, 0), 1);
+      placeGuides();
+    };
+    const up = () => { gripEl.removeEventListener('pointermove', move); gripEl.removeEventListener('pointerup', up); gripEl.removeEventListener('pointercancel', up); persist(); };
+    gripEl.addEventListener('pointermove', move);
+    gripEl.addEventListener('pointerup', up);
+    gripEl.addEventListener('pointercancel', up);
+  });
+}
+dragGuide($('hgrip'), 'y');
+dragGuide($('vgrip'), 'x');
+$('scroller').addEventListener('scroll', placeGuides);
+$('guideToggle').onclick = e => { guidesOn = !guidesOn; localStorage.setItem('guides', guidesOn ? '1' : '0'); placeGuides(); if (guidesOn) ensureGuidesVisible(); e.currentTarget.blur(); };
+
+persist();
+render();
+if (currentId && current()) select(currentId); else currentId = null;
