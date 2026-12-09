@@ -111,3 +111,10 @@ button.link { min-height:32px; }
   .card.notes textarea { min-height:5rem; }
 }
 @media (max-width:800px) and (max-height:500px) { #row, #stitch { font-size:1.6rem; } button.round { width:44px; height:44px; font-size:1.4rem; } }
+
+/* Band controls, page indicator, rename */
+.ctl { position:absolute; right:84px; display:flex; gap:3px; pointer-events:auto; }
+.ctl button { min-width:32px; height:28px; padding:0 .4rem; font-size:.8rem; line-height:1; border-radius:8px; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.25); }
+#pageInfo { font-size:.8rem; white-space:nowrap; }
+#name { cursor:pointer; } #name:hover { text-decoration:underline; }
+@media (max-width:800px) { #pageInfo { display:none; } .ctl { right:76px; } }

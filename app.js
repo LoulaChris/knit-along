@@ -35,7 +35,7 @@ const deletePdf = id => tx('readwrite', s => s.delete(id));
 
 // pattern: {id, name, row, stitch, repeatLen, autoReset, notes}
 let patterns = JSON.parse(localStorage.getItem('patterns') || '[]').map(p => ({
-  row: p.count || 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, ...p,
+  row: p.count || 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, ...p,
   name: p.name.replace(/_+/g, ' ').trim()
 }));
 let currentId = localStorage.getItem('current');
@@ -82,6 +82,7 @@ async function select(id) {
   $('pages').replaceChildren();
   $('scroller').hidden = true;
   $('guides').hidden = true;
+  $('pageInfo').textContent = '';
   $('placeholder').textContent = 'Loading…';
   $('placeholder').hidden = false;
   if (pdfDoc) { pdfDoc.destroy(); pdfDoc = null; }
@@ -127,6 +128,7 @@ async function renderPages(restoreScroll) {
   }
   pages.replaceChildren(...canvases.map(c => c.cv));
   placeGuides();
+  updatePageInfo();
   if (restoreScroll) {
     sc.scrollLeft = (p.scrollX || 0) * sc.scrollWidth;
     sc.scrollTop = (p.scrollY || 0) * sc.scrollHeight;
@@ -136,6 +138,16 @@ async function renderPages(restoreScroll) {
     await page.render({ canvasContext: cv.getContext('2d'), canvas: cv, viewport: page.getViewport({ scale: scale * dpr }) }).promise;
   }
 }
+
+function updatePageInfo() {
+  const cvs = [...$('pages').children];
+  if (!pdfDoc || !cvs.length) { $('pageInfo').textContent = ''; return; }
+  const sc = $('scroller'), probe = sc.scrollTop + sc.clientHeight / 3;
+  let n = cvs.findIndex(cv => cv.offsetTop + cv.offsetHeight > probe);
+  if (n < 0) n = cvs.length - 1;
+  $('pageInfo').textContent = `Page ${n + 1} / ${cvs.length}`;
+}
+$('scroller').addEventListener('scroll', updatePageInfo);
 
 let scrollTimer;
 $('scroller').addEventListener('scroll', () => {
@@ -178,7 +190,7 @@ $('file').onchange = async e => {
   if (f.type !== 'application/pdf') return alert('Please choose a PDF file.');
   const id = crypto.randomUUID();
   await savePdf(id, f);
-  patterns.push({ id, name: f.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim(), row: 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5 });
+  patterns.push({ id, name: f.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim(), row: 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28 });
   persist();
   select(id);
 };
@@ -208,6 +220,9 @@ $('autoReset').onchange = e => { const p = current(); if (p) { p.autoReset = e.t
 $('notes').oninput = e => { const p = current(); if (p) { p.notes = e.target.value; persist(); } };
 
 document.addEventListener('keydown', e => {
+  if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && current()) {
+    stepBand(e.key === 'ArrowUp' ? -1 : 1); e.preventDefault(); return;
+  }
   if (e.metaKey || e.ctrlKey || e.altKey || !current()) return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
   const k = e.key;
@@ -231,10 +246,12 @@ function placeGuides() {
   $('guideToggle').setAttribute('aria-pressed', String(guidesOn));
   if (!on) return;
   const { ox, oy, s } = geom(), band = $('hband');
+  band.style.height = (p.bandH || 28) + 'px';
   const y = oy + p.guideY * s.height, x = ox + p.guideX * s.width;
   band.style.top = y + 'px';
   $('vline').style.left = x + 'px';
   $('hgrip').style.top = (y + band.offsetHeight / 2 - 12) + 'px';
+  $('hctl').style.top = (y + band.offsetHeight / 2 - 14) + 'px';
   $('vgrip').style.left = x + 'px';
 }
 // If a guide is scrolled out of view (or never was in view), bring it to the middle of what you can see.
@@ -263,6 +280,20 @@ function dragGuide(gripEl, axis) {
     gripEl.addEventListener('pointercancel', up);
   });
 }
+function stepBand(dir) {
+  const p = current(); if (!p || !pdfDoc || !guidesOn) return;
+  const h = $('strip').offsetHeight || 1;
+  p.guideY = Math.min(Math.max(p.guideY + dir * (p.bandH || 28) / h, 0), 1);
+  persist(); placeGuides();
+}
+function resizeBand(d) {
+  const p = current(); if (!p) return;
+  p.bandH = Math.min(120, Math.max(12, (p.bandH || 28) + d));
+  persist(); placeGuides();
+}
+const tap = (id, fn) => $(id).addEventListener('click', e => { fn(); e.currentTarget.blur(); });
+tap('hUp', () => stepBand(-1)); tap('hDown', () => stepBand(1));
+tap('hSmaller', () => resizeBand(-4)); tap('hBigger', () => resizeBand(4));
 dragGuide($('hgrip'), 'y');
 dragGuide($('vgrip'), 'x');
 $('scroller').addEventListener('scroll', placeGuides);
@@ -292,13 +323,20 @@ $('restoreFile').onchange = async e => {
     for (const p of data.patterns) {
       const url = data.pdfs && data.pdfs[p.id];
       if (url) await savePdf(p.id, await (await fetch(url)).blob());
-      const norm = { row: 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, ...p };
+      const norm = { row: 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, ...p };
       const i = patterns.findIndex(x => x.id === p.id);
       if (i >= 0) patterns[i] = norm; else patterns.push(norm);
     }
     persist(); render();
     if (!current() && patterns.length) select(patterns[0].id);
   } catch (err) { alert('Could not restore: ' + err.message); }
+};
+
+$('name').title = 'Click to rename';
+$('name').onclick = () => {
+  const p = current(); if (!p) return;
+  const n = prompt('Rename pattern', p.name);
+  if (n && n.trim()) { p.name = n.trim(); persist(); render(); }
 };
 
 // --- Notes toggle (small screens), install/offline, keep-awake, persistent storage.

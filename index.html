@@ -16,6 +16,7 @@
 <body>
   <header>
     <h1>🧶 Knit Along</h1>
+    <span id="pageInfo" class="muted" aria-live="polite"></span>
     <button id="zoomOut" title="Zoom out">−</button>
     <button id="zoomIn" title="Zoom in">+</button>
     <button id="guideToggle" aria-pressed="false" title="Show line guides">▤<span class="wide"> Guides</span></button>
@@ -46,6 +47,12 @@
       <div id="guides" hidden>
         <div id="hband" class="guide"></div>
         <div id="vline" class="guide"></div>
+        <div id="hctl" class="ctl">
+          <button id="hUp" title="Move band up one line (Alt+↑)" aria-label="Move band up">▲</button>
+          <button id="hDown" title="Move band down one line (Alt+↓)" aria-label="Move band down">▼</button>
+          <button id="hSmaller" title="Thinner band" aria-label="Thinner band">−</button>
+          <button id="hBigger" title="Thicker band" aria-label="Thicker band">+</button>
+        </div>
         <span id="hgrip" class="grip" title="Drag up/down">⇅</span>
         <span id="vgrip" class="grip" title="Drag left/right">⇄</span>
       </div>
