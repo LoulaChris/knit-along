@@ -33,9 +33,9 @@ const savePdf = (id, blob) => tx('readwrite', s => s.put(blob, id));
 const loadPdf = id => tx('readonly', s => s.get(id));
 const deletePdf = id => tx('readwrite', s => s.delete(id));
 
-// pattern: {id, name, row, stitch, repeatLen, autoReset, notes}
+// pattern: {id, name, row, repeatLen, notes, ...}
 let patterns = JSON.parse(localStorage.getItem('patterns') || '[]').map(p => ({
-  row: p.count || 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0, extras: [], ...p,
+  row: p.count || 0, repeatLen: 0, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0, extras: [], ...p,
   name: p.name.replace(/_+/g, ' ').trim()
 }));
 let currentId = localStorage.getItem('current');
@@ -90,10 +90,8 @@ function render() {
   if (p) {
     $('name').textContent = p.name;
     $('row').textContent = p.row;
-    $('stitch').textContent = p.stitch;
     renderExtras(p);
     $('repeatLen').value = p.repeatLen || '';
-    $('autoReset').checked = p.autoReset;
     if (document.activeElement !== $('notes')) $('notes').value = p.notes;
     $('repeatInfo').textContent = p.repeatLen > 0 && p.row > 0
       ? `Row ${((p.row - 1) % p.repeatLen) + 1} of ${p.repeatLen} · repeat ${Math.floor((p.row - 1) / p.repeatLen) + 1}`
@@ -255,7 +253,7 @@ $('file').onchange = async e => {
   if (f.type !== 'application/pdf') return alert('Please choose a PDF file.');
   const id = crypto.randomUUID();
   await savePdf(id, f);
-  patterns.push({ id, name: f.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim(), row: 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0, extras: [] });
+  patterns.push({ id, name: f.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim(), row: 0, repeatLen: 0, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0, extras: [] });
   persist();
   select(id);
 };
@@ -264,7 +262,6 @@ function change(field, n) {
   const p = current(); if (!p) return;
   const before = p[field];
   p[field] = Math.max(0, p[field] + n);
-  if (field === 'row' && p.autoReset && p.row !== before) p.stitch = 0;
   if (p[field] !== before) p.lastUsed = Date.now();
   if (field === 'row' && p.bandFollow && p.row !== before) stepBand(p.row > before ? 1 : -1);
   persist(); render();
@@ -278,12 +275,8 @@ const on = (id, fn) => $(id).addEventListener('click', e => { fn(); e.currentTar
 on('rowInc', () => change('row', 1));
 on('rowDec', () => change('row', -1));
 on('rowReset', () => reset('row', 'row count'));
-on('stInc', () => change('stitch', 1));
-on('stDec', () => change('stitch', -1));
-on('stReset', () => reset('stitch', 'stitch count'));
 
 $('repeatLen').oninput = e => { const p = current(); if (p) { p.repeatLen = Math.max(0, parseInt(e.target.value, 10) || 0); persist(); render(); } };
-$('autoReset').onchange = e => { const p = current(); if (p) { p.autoReset = e.target.checked; persist(); } };
 $('notes').oninput = e => { const p = current(); if (p) { p.notes = e.target.value; persist(); } };
 
 document.addEventListener('keydown', e => {
@@ -295,8 +288,6 @@ document.addEventListener('keydown', e => {
   const k = e.key;
   if (k === ' ' || k === 'ArrowUp') change('row', 1);
   else if (k === 'ArrowDown') change('row', -1);
-  else if (k === 's') change('stitch', 1);
-  else if (k === 'S') change('stitch', -1);
   else return;
   e.preventDefault();
 });
@@ -392,7 +383,7 @@ $('restoreFile').onchange = async e => {
     for (const p of data.patterns) {
       const url = data.pdfs && data.pdfs[p.id];
       if (url) await savePdf(p.id, await (await fetch(url)).blob());
-      const norm = { row: 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0, extras: [], ...p };
+      const norm = { row: 0, repeatLen: 0, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0, extras: [], ...p };
       const i = patterns.findIndex(x => x.id === p.id);
       if (i >= 0) patterns[i] = norm; else patterns.push(norm);
     }

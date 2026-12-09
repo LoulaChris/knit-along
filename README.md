@@ -3,9 +3,9 @@
 A small web app for following knitting patterns.
 
 - Add a PDF pattern and read it in the browser (vertical scrolling, zoom).
-- Row counter with repeat tracking, stitch counter, and per-pattern notes.
+- Row counter with repeat tracking, extra counters, and per-pattern notes.
 - Draggable horizontal highlight band and vertical line to mark your place.
-- Keyboard shortcuts: Space/Up = row +1, Down = row -1, S = stitch +1, Shift+S = stitch -1.
+- Keyboard shortcuts: Space/Up = row +1, Down = row -1.
 
 Everything is stored in your browser (IndexedDB and localStorage). Nothing is uploaded anywhere.
 
