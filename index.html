@@ -21,6 +21,11 @@
       <h2>Patterns</h2>
       <ul id="list"></ul>
       <p id="empty" class="muted">No patterns yet. Add a PDF to get started.</p>
+      <div class="backup">
+        <button id="backup" class="link" title="Download all patterns, PDFs, counts and notes as one file">Back up all</button>
+        <button id="restore" class="link" title="Load a backup file">Restore</button>
+        <input id="restoreFile" type="file" accept="application/json,.json" hidden>
+      </div>
     </aside>
 
     <section id="viewer">

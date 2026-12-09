@@ -268,6 +268,39 @@ dragGuide($('vgrip'), 'x');
 $('scroller').addEventListener('scroll', placeGuides);
 $('guideToggle').onclick = e => { guidesOn = !guidesOn; localStorage.setItem('guides', guidesOn ? '1' : '0'); placeGuides(); if (guidesOn) ensureGuidesVisible(); e.currentTarget.blur(); };
 
+// --- Backup / restore: one JSON file holding patterns (counts, notes, guides) and their PDFs.
+const blobToDataUrl = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+$('backup').onclick = async e => {
+  e.currentTarget.blur();
+  if (!patterns.length) return alert('Nothing to back up yet.');
+  try {
+    const pdfs = {};
+    for (const p of patterns) { const b = await loadPdf(p.id); if (b) pdfs[p.id] = await blobToDataUrl(b); }
+    const file = new Blob([JSON.stringify({ app: 'knit-along', version: 1, patterns, pdfs })], { type: 'application/json' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: `knit-along-backup-${new Date().toISOString().slice(0, 10)}.json` });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  } catch (err) { alert('Backup failed: ' + err.message); }
+};
+$('restore').onclick = e => { $('restoreFile').click(); e.currentTarget.blur(); };
+$('restoreFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (data.app !== 'knit-along' || !Array.isArray(data.patterns)) throw new Error('not a Knit Along backup');
+    if (!confirm(`Restore ${data.patterns.length} pattern(s)? Patterns with the same id are replaced; others are kept.`)) return;
+    for (const p of data.patterns) {
+      const url = data.pdfs && data.pdfs[p.id];
+      if (url) await savePdf(p.id, await (await fetch(url)).blob());
+      const norm = { row: 0, stitch: 0, repeatLen: 0, autoReset: false, notes: '', guideY: 0.3, guideX: 0.5, ...p };
+      const i = patterns.findIndex(x => x.id === p.id);
+      if (i >= 0) patterns[i] = norm; else patterns.push(norm);
+    }
+    persist(); render();
+    if (!current() && patterns.length) select(patterns[0].id);
+  } catch (err) { alert('Could not restore: ' + err.message); }
+};
+
 persist();
 render();
 if (currentId && current()) select(currentId); else currentId = null;

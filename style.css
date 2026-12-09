@@ -75,3 +75,5 @@ button.link { border:0; background:none; padding:.1rem .25rem; font-size:.8rem; 
   .panel { grid-template-columns:1fr 1fr; } .card.notes { grid-column:1 / -1; } .hint { display:none; }
   button.round { width:52px; height:52px; } #row, #stitch { font-size:2.2rem; }
 }
+
+.backup { margin-top:1rem; display:flex; gap:.75rem; }
