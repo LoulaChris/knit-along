@@ -70,7 +70,15 @@
           </div>
           <div class="foot">
             <label class="inline">Repeat every <input id="repeatLen" type="number" min="0" step="1" placeholder="off"> rows</label>
-            <button id="rowReset" class="link">Reset</button>
+            <span><button id="rowUndo" class="link" title="Undo last change (Ctrl/⌘+Z)">↩ Undo</button><button id="rowReset" class="link">Reset</button></span>
+          </div>
+          <div class="goalwrap">
+            <div id="goalBar" class="goalbar" hidden><div id="goalFill"></div></div>
+            <div class="foot">
+              <label class="inline">Goal <input id="goalLen" type="number" min="0" step="1" placeholder="off"> rows</label>
+              <span id="goalText" class="goaltext"></span>
+              <span id="timeInfo" title="Time spent knitting this pattern"></span>
+            </div>
           </div>
         </div>
 
@@ -89,6 +97,8 @@
       </div>
     </section>
   </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="dropHint">Drop a PDF pattern to add it</div>
   <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -34,8 +34,9 @@ const loadPdf = id => tx('readonly', s => s.get(id));
 const deletePdf = id => tx('readwrite', s => s.delete(id));
 
 // pattern: {id, name, row, repeatLen, notes, ...}
+const defaults = () => ({ row: 0, repeatLen: 0, goal: 0, timeMs: 0, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0, extras: [] });
 let patterns = JSON.parse(localStorage.getItem('patterns') || '[]').map(p => ({
-  row: p.count || 0, repeatLen: 0, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0, extras: [], ...p,
+  ...defaults(), row: p.count || 0, ...p,
   name: p.name.replace(/_+/g, ' ').trim()
 }));
 let currentId = localStorage.getItem('current');
@@ -61,7 +62,7 @@ function renderExtras(p) {
     const row = document.createElement('div');
     row.className = 'xrow';
     const mk = (cls, text, label, fn) => Object.assign(document.createElement('button'), { className: cls, textContent: text, title: label, ariaLabel: label, onclick: e => { fn(); e.currentTarget.blur?.(); } });
-    const bump = n => { x.count = Math.max(0, x.count + n); p.lastUsed = Date.now(); persist(); render(); };
+    const bump = n => { const c = Math.max(0, x.count + n); if (c === x.count) return; snap(p); x.count = c; buzz(8); p.lastUsed = Date.now(); persist(); render(); };
     const cnt = Object.assign(document.createElement('span'), { className: 'xcount', textContent: x.count });
     const del = mk('xdel', '✕', 'Delete counter', () => { if (confirm('Delete this counter?')) { p.extras = p.extras.filter(y => y !== x); persist(); render(); } });
     row.append(mk('xb', '−', `Counter ${i + 1} minus one`, () => bump(-1)), cnt, mk('xb plus', '+', `Counter ${i + 1} plus one`, () => bump(1)), del);
@@ -92,6 +93,13 @@ function render() {
     $('row').textContent = p.row;
     renderExtras(p);
     $('repeatLen').value = p.repeatLen || '';
+    if (document.activeElement !== $('goalLen')) $('goalLen').value = p.goal || '';
+    const pct = p.goal > 0 ? Math.min(100, Math.round(p.row / p.goal * 100)) : 0;
+    $('goalBar').hidden = !(p.goal > 0);
+    $('goalFill').style.width = pct + '%';
+    $('goalText').textContent = p.goal > 0 ? `${p.row} / ${p.goal} rows · ${pct}%` : '';
+    $('rowUndo').disabled = !(undoStacks[p.id] && undoStacks[p.id].length);
+    showTime(p);
     if (document.activeElement !== $('notes')) $('notes').value = p.notes;
     $('repeatInfo').textContent = p.repeatLen > 0 && p.row > 0
       ? `Row ${((p.row - 1) % p.repeatLen) + 1} of ${p.repeatLen} · repeat ${Math.floor((p.row - 1) / p.repeatLen) + 1}`
@@ -246,40 +254,87 @@ async function remove(id) {
   placeGuides();
 }
 
-$('file').onchange = async e => {
-  const f = e.target.files[0];
-  e.target.value = '';
+$('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; addPdf(f); };
+async function addPdf(f) {
   if (!f) return;
-  if (f.type !== 'application/pdf') return alert('Please choose a PDF file.');
+  if (f.type !== 'application/pdf' && !/\.pdf$/i.test(f.name)) return alert('Please choose a PDF file.');
   const id = crypto.randomUUID();
   await savePdf(id, f);
-  patterns.push({ id, name: f.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim(), row: 0, repeatLen: 0, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0, extras: [] });
+  patterns.push({ ...defaults(), id, name: f.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim() });
   persist();
   select(id);
-};
+}
+// Drag a PDF anywhere onto the window to add it.
+let dragDepth = 0;
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+addEventListener('dragenter', e => { if (hasFiles(e)) { dragDepth++; document.body.classList.add('dropping'); } });
+addEventListener('dragleave', e => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dropping'); } });
+addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener('drop', async e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove('dropping');
+  for (const f of e.dataTransfer.files) await addPdf(f);
+});
 
 function change(field, n) {
   const p = current(); if (!p) return;
-  const before = p[field];
-  p[field] = Math.max(0, p[field] + n);
-  if (p[field] !== before) p.lastUsed = Date.now();
-  if (field === 'row' && p.bandFollow && p.row !== before) stepBand(p.row > before ? 1 : -1);
+  const before = p[field], after = Math.max(0, before + n);
+  if (after === before) return;
+  snap(p);
+  p[field] = after; p.lastUsed = Date.now();
+  if (field === 'row' && p.bandFollow) stepBand(after > before ? 1 : -1);
+  if (field === 'row' && after > before) celebrate(p);
+  else buzz(8);
   persist(); render();
 }
 function reset(field, label) {
   const p = current();
-  if (p && p[field] && confirm(`Reset ${label} to 0?`)) { p[field] = 0; persist(); render(); }
+  if (p && p[field] && confirm(`Reset ${label} to 0? (You can undo this.)`)) { snap(p); p[field] = 0; persist(); render(); }
+}
+
+// --- Undo: a per-pattern history of row, counter and band positions (kept for this session).
+const undoStacks = {};
+function snap(p) {
+  const st = undoStacks[p.id] ||= [];
+  st.push({ row: p.row, guideY: p.guideY, extras: Object.fromEntries(p.extras.map(x => [x.id, x.count])) });
+  if (st.length > 100) st.shift();
+}
+function undo() {
+  const p = current(); if (!p) return;
+  const s = (undoStacks[p.id] || []).pop();
+  if (!s) return toast('Nothing to undo');
+  p.row = s.row; p.guideY = s.guideY;
+  for (const x of p.extras) if (x.id in s.extras) x.count = s.extras[x.id];
+  persist(); render(); placeGuides(); buzz(8); toast('Undone');
+}
+
+// --- Feedback: haptics, toasts, and a pulse when a repeat or the goal is completed.
+function buzz(p) { try { navigator.vibrate?.(p); } catch { /* unsupported */ } }
+let toastTimer;
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+function celebrate(p) {
+  const repeatDone = p.repeatLen > 0 && p.row % p.repeatLen === 0, goalDone = p.goal > 0 && p.row === p.goal;
+  if (!repeatDone && !goalDone) return buzz(8);
+  buzz([30, 40, 30]);
+  const r = $('row'); r.classList.remove('pulse'); void r.offsetWidth; r.classList.add('pulse');
+  toast(goalDone ? '🎉 Goal reached!' : `✨ Repeat ${p.row / p.repeatLen} complete`);
 }
 // Blur after click so Space doesn't also re-trigger the focused button.
 const on = (id, fn) => $(id).addEventListener('click', e => { fn(); e.currentTarget.blur(); });
 on('rowInc', () => change('row', 1));
 on('rowDec', () => change('row', -1));
 on('rowReset', () => reset('row', 'row count'));
+on('rowUndo', undo);
 
 $('repeatLen').oninput = e => { const p = current(); if (p) { p.repeatLen = Math.max(0, parseInt(e.target.value, 10) || 0); persist(); render(); } };
+$('goalLen').oninput = e => { const p = current(); if (p) { p.goal = Math.max(0, parseInt(e.target.value, 10) || 0); persist(); render(); } };
 $('notes').oninput = e => { const p = current(); if (p) { p.notes = e.target.value; persist(); } };
 
 document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && current()) { undo(); e.preventDefault(); return; }
   if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && current()) {
     stepBand(e.key === 'ArrowUp' ? -1 : 1); e.preventDefault(); return;
   }
@@ -383,7 +438,7 @@ $('restoreFile').onchange = async e => {
     for (const p of data.patterns) {
       const url = data.pdfs && data.pdfs[p.id];
       if (url) await savePdf(p.id, await (await fetch(url)).blob());
-      const norm = { row: 0, repeatLen: 0, notes: '', guideY: 0.3, guideX: 0.5, bandH: 28, bandFollow: false, lastUsed: 0, extras: [], ...p };
+      const norm = { ...defaults(), ...p };
       const i = patterns.findIndex(x => x.id === p.id);
       if (i >= 0) patterns[i] = norm; else patterns.push(norm);
     }
@@ -422,6 +477,18 @@ async function keepAwake() {
 }
 document.addEventListener('visibilitychange', keepAwake);
 document.addEventListener('pointerdown', keepAwake, { once: true }); // some browsers need a user gesture
+
+// --- Knitting time: counts while a pattern is open, the tab is visible and you've touched something in the last 5 minutes.
+function fmtTime(ms) { const m = Math.floor(ms / 60000); return m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm'; }
+function showTime(p) { $('timeInfo').textContent = '⏱ ' + fmtTime(p.timeMs || 0); }
+let lastActive = Date.now(), lastTick = Date.now();
+for (const ev of ['pointerdown', 'keydown', 'scroll', 'wheel', 'touchstart']) addEventListener(ev, () => { lastActive = Date.now(); }, { passive: true, capture: true });
+setInterval(() => {
+  const now = Date.now(), dt = Math.min(now - lastTick, 20000); lastTick = now;
+  const p = current();
+  if (!p || document.hidden || now - lastActive > 300000) return;
+  p.timeMs = (p.timeMs || 0) + dt; persist(); showTime(p);
+}, 15000);
 
 persist();
 render();
